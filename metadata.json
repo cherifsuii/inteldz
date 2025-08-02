@@ -1,0 +1,5 @@
+{
+  "name": "Algeria Intel Agent",
+  "description": "A deep web researcher tool specialized in extracting information about companies and entities in Algeria, using an AI-powered intelligence dashboard interface.",
+  "requestFramePermissions": []
+}
