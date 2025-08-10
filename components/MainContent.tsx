@@ -3,7 +3,7 @@ import React, { useState, useCallback } from 'react';
 import { ALGERIAN_WILAYAS } from '../constants';
 import type { Company } from '../types';
 import { CompanyStatus } from '../types';
-import { streamCompanyData } from '../services/geminiService';
+import { getCompanyData } from '../services/geminiService';
 import ActivityMonitor from './ActivityMonitor';
 import { cleanCompanyName, isValidAlgerianPhoneNumber } from '../utils/textUtils';
 import { WebsiteIcon, EmailIcon, PhoneIcon } from './icons/Icon';
@@ -30,7 +30,6 @@ const WelcomeInfo = () => (
 const MainContent: React.FC = () => {
   const [keyword, setKeyword] = useState('civil engineering');
   const [city, setCity] = useState('Oran');
-  const [progress, setProgress] = useState(0);
   const [localLogs, setLocalLogs] = useState<string[]>(['[SYSTEM] Initialized. Awaiting new sweep command.']);
   const [error, setError] = useState<string | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -40,44 +39,30 @@ const MainContent: React.FC = () => {
     setIsLoading(true);
     setError(null);
     setCompanies([]);
-    setProgress(0);
-    setLocalLogs(currentLogs => ['[SYSTEM] Initiating intelligence sweep...', `[TARGET] Keyword: ${keyword}, Wilaya: ${city}`]);
+    setLocalLogs(['[SYSTEM] Initiating intelligence sweep...', `[TARGET] Keyword: ${keyword}, Wilaya: ${city}`]);
 
     try {
-      const stream = streamCompanyData(keyword, city);
-      let newCompanies: Company[] = [];
-      let currentProgress = 0;
-
-      const progressInterval = setInterval(() => {
-        currentProgress = Math.min(currentProgress + 1, 99);
-        setProgress(currentProgress);
-      }, 500);
-
-      for await (const update of stream) {
-        if (typeof update === 'string') {
-          setLocalLogs(currentLogs => [...currentLogs, update]);
-        } else {
-          const validatedCompany: Company = {
-            ...update,
-            phone: isValidAlgerianPhoneNumber(update.phone) ? update.phone : undefined,
-            phoneVerified: isValidAlgerianPhoneNumber(update.phone) ? update.phoneVerified : undefined,
-          };
-          newCompanies = [...newCompanies, validatedCompany];
-          setCompanies([...newCompanies]);
-          setLocalLogs(currentLogs => [...currentLogs, `[ENTITY DETECTED] ${validatedCompany.companyName} in ${validatedCompany.city}`]);
-        }
-      }
+      setLocalLogs(currentLogs => [...currentLogs, '[AI] Querying model for company data...']);
+      const companyData = await getCompanyData(keyword, city);
       
-      clearInterval(progressInterval);
-      setProgress(100);
-      setLocalLogs(currentLogs => [...currentLogs, `[SUCCESS] Sweep completed. Found ${newCompanies.length} entities.`]);
+      const validatedCompanies = companyData.map(company => ({
+        ...company,
+        phone: isValidAlgerianPhoneNumber(company.phone) ? company.phone : undefined,
+        phoneVerified: isValidAlgerianPhoneNumber(company.phone) ? company.phoneVerified : undefined,
+      }));
+
+      setCompanies(validatedCompanies);
+      setLocalLogs(currentLogs => [
+        ...currentLogs,
+        '[AI] Response received and parsed.',
+        `[SUCCESS] Sweep completed. Found ${validatedCompanies.length} potential entities.`
+      ]);
 
     } catch (error) {
       console.error('Failed to fetch company data:', error);
       const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred';
       setError(errorMessage);
       setLocalLogs(currentLogs => [...currentLogs, `[ERROR] Sweep failed: ${errorMessage}`, '[SYSTEM] Aborting operation.']);
-      setProgress(0);
     } finally {
       setIsLoading(false);
     }
@@ -176,28 +161,16 @@ const MainContent: React.FC = () => {
             </div>
         )}
 
-        {/* Progress Bar & Export */}
+        {/* Loading Indicator & Export */}
         {(isLoading || companies.length > 0) && !error && (
-            <div className="bg-[#111111]/80 p-4 rounded-lg border border-gray-800/60">
-                 <div className="relative pt-1">
-                    <div className="flex mb-2 items-center justify-between">
-                        <div>
-                        <span className="text-xs font-semibold inline-block py-1 px-2 uppercase rounded-full text-green-600 bg-green-200">
-                            {isLoading ? 'SCAN IN PROGRESS' : 'SCAN COMPLETE'}
-                        </span>
-                        </div>
-                        <div className="text-right">
-                        <span className="text-xs font-semibold inline-block text-[#00FF41]">
-                            {`${Math.round(progress)}%`}
-                        </span>
-                        </div>
-                    </div>
-                    <div className="overflow-hidden h-2 mb-4 text-xs flex rounded bg-green-900/50">
-                        <div style={{ width: `${progress}%` }} className="shadow-none flex flex-col text-center whitespace-nowrap text-white justify-center bg-[#00FF41] transition-all duration-500"></div>
-                    </div>
+            <div className="bg-[#111111]/80 p-4 rounded-lg border border-gray-800/60 flex justify-between items-center">
+                <div>
+                    <span className="text-xs font-semibold inline-block py-1 px-2 uppercase rounded-full text-green-600 bg-green-200">
+                        {isLoading ? 'QUERYING AI...' : 'SWEEP COMPLETE'}
+                    </span>
                 </div>
                 {companies.length > 0 && !isLoading && (
-                    <div className="flex items-center justify-end space-x-2">
+                    <div className="flex items-center space-x-2">
                         <button onClick={exportToCSV} className="bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-1 px-3 rounded">EXPORT CSV</button>
                         <button onClick={exportToJSON} className="bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold py-1 px-3 rounded">EXPORT JSON</button>
                     </div>
